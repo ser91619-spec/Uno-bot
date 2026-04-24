@@ -1,23 +1,20 @@
 import random
+import os
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
 
-TOKEN = "ՔՈ_ТОКЕНԸ_ԱՅՍՏԵՂ"
+TOKEN = os.environ.get("TOKEN")
 
-# ===== ՔԱՐՏԵՐ =====
 COLORS = ["🔴", "🔵", "🟢", "🟡"]
 COLOR_NAMES = {"🔴": "red", "🔵": "blue", "🟢": "green", "🟡": "yellow"}
 
 def create_deck():
     deck = []
     for color in COLORS:
-        # 0 — մեկ հատ
         deck.append({"color": color, "value": "0"})
-        # 1-9, Skip, Reverse, +2 — երկու հատ
         for value in ["1","2","3","4","5","6","7","8","9","⛔Skip","🔄Reverse","➕2"]:
             deck.append({"color": color, "value": value})
             deck.append({"color": color, "value": value})
-    # Wild քարտեր — 4 հատ
     for _ in range(4):
         deck.append({"color": "⚫", "value": "🌈Wild"})
         deck.append({"color": "⚫", "value": "🌈Wild+4"})
@@ -27,12 +24,10 @@ def create_deck():
 def card_str(card):
     return f"{card['color']}{card['value']}"
 
-# ===== GAME STATE =====
 games = {}
 
 def new_game(chat_id):
     deck = create_deck()
-    # Առաջին քարտը վերցնել (Wild չլինի)
     top = deck.pop()
     while top["color"] == "⚫":
         deck.append(top)
@@ -54,7 +49,6 @@ def draw_card(chat_id, count=1):
     drawn = []
     for _ in range(count):
         if not game["deck"]:
-            # Deck վերջացավ — discard-ը shuffle անել
             top = game["discard"].pop()
             game["deck"] = game["discard"]
             random.shuffle(game["deck"])
@@ -65,8 +59,7 @@ def draw_card(chat_id, count=1):
 
 def current_player(chat_id):
     game = games[chat_id]
-    idx = game["current"]
-    return game["order"][idx]
+    return game["order"][game["current"]]
 
 def next_turn(chat_id, skip=False):
     game = games[chat_id]
@@ -83,7 +76,6 @@ def can_play(card, top, chosen_color):
         return True
     return False
 
-# ===== HANDLERS =====
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🎮 Uno Բոտ!\n\n"
@@ -97,10 +89,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def join(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     user = update.effective_user
-
     if chat_id not in games:
         new_game(chat_id)
-
     game = games[chat_id]
     if game["started"]:
         await update.message.reply_text("❌ Խաղն արդեն սկսվել է։")
@@ -108,8 +98,6 @@ async def join(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if user.id in game["players"]:
         await update.message.reply_text("⚠️ Արդեն միացած ես։")
         return
-
-    # 7 քարտ բաժանել
     hand = draw_card(chat_id, 7)
     game["players"][user.id] = {"name": user.first_name, "hand": hand}
     game["order"].append(user.id)
@@ -123,3 +111,13 @@ async def startgame(update: Update, context: ContextTypes.DEFAULT_TYPE):
     game = games[chat_id]
     if len(game["order"]) < 2:
         await update.message.reply_text("❌ Պետք է առնվազն 2 խաղացող։")
+        return
+    game["started"] = True
+    top = game["discard"][-1]
+    cp = current_player(chat_id)
+    name = game["players"][cp]["name"]
+    await update.message.reply_text(
+        f"🎮 Խաղը սկսվեց!\n"
+        f"🃏 Վերևի քարտ՝ {card_str(top)}\n"
+        f"👤 Առաջինը՝ {name}"
+            )
